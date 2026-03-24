@@ -1,0 +1,99 @@
+{
+  "name": "Home Assistant Cloud Backup",
+  "nodes": [
+    {
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.cron",
+      "position": [250, 300],
+      "parameters": {
+        "rule": {"interval": [{"field": "cronExpression", "cronExpression": "0 3 * * *"}]}
+      }
+    },
+    {
+      "name": "Trigger Home Assistant Snapshot",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [450, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HA_URL }}/api/services/backup/snapshot",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "headerParameters": {
+          "parameters": [
+            {"name": "Authorization", "value": "Bearer {{ $env.HA_TOKEN }}"},
+            {"name": "Content-Type", "value": "application/json"}
+          ]
+        },
+        "bodyParameters": {
+          "parameters": [
+            {"name": "name", "value": "auto-backup-{{ $now.format('YYYY-MM-DD') }}"}
+          ]
+        }
+      }
+    },
+    {
+      "name": "Wait for Snapshot",
+      "type": "n8n-nodes-base.wait",
+      "position": [650, 300],
+      "parameters": {
+        "amount": 120,
+        "unit": "seconds"
+      }
+    },
+    {
+      "name": "List Snapshots",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [850, 300],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.HA_URL }}/api/backup/stream",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "headerParameters": {
+          "parameters": [
+            {"name": "Authorization", "value": "Bearer {{ $env.HA_TOKEN }}"}
+          ]
+        }
+      }
+    },
+    {
+      "name": "Download Snapshot",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [1050, 300],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.HA_URL }}/api/backup/download/{{ $json.slugs[0] }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "headerParameters": {
+          "parameters": [
+            {"name": "Authorization", "value": "Bearer {{ $env.HA_TOKEN }}"}
+          ]
+        },
+        "response": {
+          "response": {
+            "responseFormat": "file"
+          }
+        }
+      }
+    },
+    {
+      "name": "Upload to Google Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "position": [1250, 300],
+      "parameters": {
+        "operation": "upload",
+        "fileName": "=ha-backup-{{ $now.format('YYYY-MM-DD') }}.tar",
+        "folderId": "={{ $env.GOOGLE_DRIVE_FOLDER_ID }}",
+        "dataBinary": true
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {"main": [[{"node": "Trigger Home Assistant Snapshot", "type": "main"}]]},
+    "Trigger Home Assistant Snapshot": {"main": [[{"node": "Wait for Snapshot", "type": "main"}]]},
+    "Wait for Snapshot": {"main": [[{"node": "List Snapshots", "type": "main"}]]},
+    "List Snapshots": {"main": [[{"node": "Download Snapshot", "type": "main"}]]},
+    "Download Snapshot": {"main": [[{"node": "Upload to Google Drive", "type": "main"}]]}
+  }
+}

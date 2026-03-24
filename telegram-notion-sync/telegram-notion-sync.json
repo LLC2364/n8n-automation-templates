@@ -1,0 +1,59 @@
+{
+  "name": "Telegram → Notion Auto-Sync",
+  "nodes": [
+    {
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "position": [250, 300],
+      "parameters": {
+        "updates": ["message"],
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": "telegram-bot-token"
+      }
+    },
+    {
+      "name": "Parse Message",
+      "type": "n8n-nodes-base.set",
+      "position": [450, 300],
+      "parameters": {
+        "values": {
+          "string": [
+            {"name": "chat_id", "value": "{{$json.message.chat.id}}"},
+            {"name": "message_text", "value": "{{$json.message.text}}"},
+            {"name": "sender_name", "value": "{{$json.message.from.first_name}} {{$json.message.from.last_name}}"},
+            {"name": "timestamp", "value": "{{$json.message.date}}"}
+          ]
+        }
+      }
+    },
+    {
+      "name": "Create Notion Page",
+      "type": "notionApi",
+      "position": [650, 300],
+      "parameters": {
+        "operation": "createPage",
+        "database": "{{$env.NOTION_DATABASE_ID}}",
+        "properties": {
+          "Name": {"title": [{"text": "{{$json.message_text}}"}]},
+          "Chat ID": {"number": "{{$json.chat_id}}"},
+          "Sender": {"rich_text": "{{$json.sender_name}}"},
+          "Timestamp": {"date": {"start": "{{$json.timestamp}}"}}
+        },
+        "content": "Message received from Telegram"
+      },
+      "credentials": {
+        "notionApi": "notion-integration"
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [[{"node": "Parse Message", "type": "main"}]]
+    },
+    "Parse Message": {
+      "main": [[{"node": "Create Notion Page", "type": "main"}]]
+    }
+  }
+}

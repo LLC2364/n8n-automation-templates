@@ -1,0 +1,71 @@
+{
+  "name": "CRM Lead Enrichment Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "jsCode": "// Manual trigger - returns sample lead data\nconst leads = [\n  { name: \"John Smith\", company: \"Acme Corp\", email: \"john@acme.com\" },\n  { name: \"Jane Doe\", company: \"TechStart\", email: \"jane@techstart.io\" },\n  { name: \"Bob Wilson\", company: \"MegaCorp\", email: \"bob@megacorp.com\" }\n];\nreturn [{ json: leads }];"
+        }
+      },
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "id": "manual-trigger"
+    },
+    {
+      "parameters": {
+        "url": "https://company.clearbit.com/v2/companies/find?name={{$json.company}}",
+        "options": {
+          "timeout": 5000
+        },
+        "headers": {
+          "Authorization": ["Bearer YOUR_CLEARBIT_API_KEY"]
+        }
+      },
+      "name": "Clearbit Enrichment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [450, 300],
+      "id": "clearbit-enrichment",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Score leads based on company data\nconst items = $input.all();\nconst scored = items.map((item, i) => {\n  const d = item.json;\n  let score = 0;\n  let tier = 'Cold';\n  \n  if (d.enriched) {\n    const emp = d.enriched.employees || 0;\n    const stage = d.enriched.funding || 'none';\n    \n    if (emp > 500) score += 30;\n    else if (emp > 50) score += 20;\n    else if (emp > 10) score += 10;\n    \n    if (stage !== 'none') score += 25;\n    if (d.enriched.industry?.includes('tech')) score += 15;\n  }\n  \n  if (score >= 50) tier = 'Hot';\n  else if (score >= 25) tier = 'Warm';\n  \n  return {\n    json: {\n      ...d,\n      score,\n      tier,\n      enrichedAt: new Date().toISOString()\n    }\n  };\n});\n\nreturn scored;"
+      },
+      "name": "Lead Scoring",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [650, 300],
+      "id": "lead-scoring"
+    },
+    {
+      "parameters": {
+        "to": "={{$json.email}}",
+        "subject": "Your enriched lead data",
+        "body": "={{JSON.stringify($json, null, 2)}}",
+        "options": {}
+      },
+      "name": "Output Results",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1,
+      "position": [850, 300],
+      "id": "output-results"
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [[{ "node": "Clearbit Enrichment", "type": "main", "index": 0 }]]
+    },
+    "Clearbit Enrichment": {
+      "main": [[{ "node": "Lead Scoring", "type": "main", "index": 0 }]]
+    },
+    "Lead Scoring": {
+      "main": [[{ "node": "Output Results", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "id": "crm-lead-enrichment-v1"
+}

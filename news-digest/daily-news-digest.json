@@ -1,0 +1,78 @@
+{
+  "name": "Daily AI News Digest",
+  "nodes": [
+    {
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.cron",
+      "position": [250, 300],
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "dayInterval", "daysInterval": 1}]
+        }
+      }
+    },
+    {
+      "name": "Fetch Tech RSS Feeds",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "position": [450, 200],
+      "parameters": {
+        "url": "https://techcrunch.com/feed/",
+        "limit": 5
+      }
+    },
+    {
+      "name": "Fetch AI RSS Feeds",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "position": [450, 400],
+      "parameters": {
+        "url": "https://feeds.feedburner.com/venturevancom/ckbkh",
+        "limit": 5
+      }
+    },
+    {
+      "name": "Merge Articles",
+      "type": "n8n-nodes-base.merge",
+      "position": [650, 300],
+      "parameters": {
+        "mode": "waitForMatchingKey",
+        "propertyNameDate": "isoDate"
+      }
+    },
+    {
+      "name": "AI Summarize",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "position": [850, 300],
+      "parameters": {
+        "resource": "chat",
+        "operation": "complete",
+        "model": "gpt-4o-mini",
+        "messages": {
+          "values": [{
+            "role": "system",
+            "content": "You are a tech news editor. Given a list of articles, write a 5-item digest with title, source, 1-sentence summary, and why it matters. Format as markdown."
+          }]
+        }
+      }
+    },
+    {
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "position": [1050, 300],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "{{$env.DIGEST_CHANNEL_ID}}",
+        "text": "={\"text\": \"{{ $json.choices[0].message.content }}\"}"
+      },
+      "credentials": {
+        "telegramApi": "telegram-bot-token"
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {"main": [[{"node": "Fetch Tech RSS Feeds", "type": "main"}, {"node": "Fetch AI RSS Feeds", "type": "main"}]]},
+    "Fetch Tech RSS Feeds": {"main": [[{"node": "Merge Articles", "type": "main"}]]},
+    "Fetch AI RSS Feeds": {"main": [[{"node": "Merge Articles", "type": "main"}]]},
+    "Merge Articles": {"main": [[{"node": "AI Summarize", "type": "main"}]]},
+    "AI Summarize": {"main": [[{"node": "Send to Telegram", "type": "main"}]]}
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "name": "GitHub Activity Monitor",
+  "nodes": [
+    {
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.cron",
+      "position": [250, 300],
+      "parameters": {
+        "rule": {"interval": [{"field": "minutesInterval", "minutesInterval": 30}]}
+      }
+    },
+    {
+      "name": "Watch Repos",
+      "type": "n8n-nodes-base.code",
+      "position": [450, 300],
+      "parameters": {
+        "jsCode": "// List of repos to monitor: owner/repo\nconst repos = [\n  'openclaw/openclaw',\n  'anthropic/claude-code',\n  'ollama/ollama'\n];\n\nconst results = [];\nfor (const repo of repos) {\n  const [owner, name] = repo.split('/');\n  results.push({owner, name, url: `https://api.github.com/repos/${owner}/${name}/events`});\n}\nreturn results;"
+      }
+    },
+    {
+      "name": "Fetch GitHub Events",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [650, 300],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/repos/openclaw/openclaw/events",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "headerParameters": {
+          "parameters": [
+            {"name": "Accept", "value": "application/vnd.github+json"},
+            {"name": "X-GitHub-Api-Version", "value": "2022-11-28"}
+          ]
+        }
+      }
+    },
+    {
+      "name": "Filter Significant Events",
+      "type": "n8n-nodes-base.filter",
+      "position": [850, 300],
+      "parameters": {
+        "value": {
+          "leftValue": "{{ $json.type }}",
+          "options": {"caseSensitive": false}
+        },
+        "rules": {
+          "options": {"caseSensitive": false},
+          "rules": [
+            {"operation": "contains", "value": "PushEvent", "rightValue": ""},
+            {"operation": "contains", "value": "ReleaseEvent", "rightValue": ""},
+            {"operation": "contains", "value": "IssuesEvent", "rightValue": ""}
+          ]
+        },
+        "combineType": "any"
+      }
+    },
+    {
+      "name": "Format Alert",
+      "type": "n8n-nodes-base.set",
+      "position": [1050, 300],
+      "parameters": {
+        "values": {
+          "string": [
+            {"name": "alert", "value": "🔔 *{{ $json.repo.name }}*: {{ $json.type }} by {{ $json.actor.display_login }}\n🌐 {{ $json.payload.commits[0].message }}\n🔗 https://github.com/{{ $json.repo.name }}/actions"}
+          ]
+        }
+      }
+    },
+    {
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "position": [1250, 300],
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "{{$env.GITHUB_ALERT_CHAT_ID}}",
+        "text": "={{ $json.alert }}"
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {"main": [[{"node": "Watch Repos", "type": "main"}]]},
+    "Watch Repos": {"main": [[{"node": "Fetch GitHub Events", "type": "main"}]]},
+    "Fetch GitHub Events": {"main": [[{"node": "Filter Significant Events", "type": "main"}]]},
+    "Filter Significant Events": {"main": [[{"node": "Format Alert", "type": "main"}]]},
+    "Format Alert": {"main": [[{"node": "Send to Telegram", "type": "main"}]]}
+  }
+}
